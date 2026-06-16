@@ -1,0 +1,1169 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>موقع استظهار وحساب معدل بكالوريا الجزائر</title>
+<meta name="description" content="حساب معدل شهادة البكالوريا الجزائرية لجميع الشعب مع إمكانية تعديل المعاملات وتوليد كشف نقاط PDF">
+
+<!-- خطوط Google Fonts: Amiri لعناوين الكشف (طابع رسمي/وثائقي)، Tajawal لباقي الواجهة (وضوح وسهولة قراءة) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+
+<!-- مكتبة html2pdf.js لتحويل كشف النقاط إلى ملف PDF (تدعم النص العربي لأنها تأخذ "لقطة" حقيقية من الصفحة المعروضة) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+<style>
+/* =====================================================================
+   1) المتغيرات العامة (Design Tokens)
+   لون أخضر/أحمر مستوحى من العلم الجزائري + خلفية بلون "ورق رسمي"
+   ===================================================================== */
+:root{
+  --paper:#FBF8F1;        /* خلفية الصفحة بلون ورقي دافئ */
+  --surface:#FFFFFF;      /* خلفية البطاقات */
+  --ink:#163A30;          /* لون النص الأساسي (أخضر داكن قريب من الأسود) */
+  --muted:#6B7A73;        /* نص ثانوي */
+  --green:#0B6E4F;        /* أخضر العلم الجزائري */
+  --green-dark:#085A40;
+  --red:#C8102E;          /* أحمر العلم الجزائري */
+  --gold:#B68D40;         /* لون ذهبي للحدود والتفاصيل الرسمية */
+  --border:#E3DCC8;
+  --error-bg:#FFF2F2;
+  --radius-lg:18px;
+  --radius-md:12px;
+  --radius-sm:8px;
+  --shadow:0 10px 30px rgba(20,50,43,.08);
+  --font-display:'Amiri', serif;
+  --font-body:'Tajawal', sans-serif;
+}
+
+/* =====================================================================
+   2) إعادة ضبط أساسية
+   ===================================================================== */
+*{ box-sizing:border-box; }
+html,body{ margin:0; padding:0; }
+body{
+  background:var(--paper);
+  color:var(--ink);
+  font-family:var(--font-body);
+  line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+}
+img,svg{ display:block; max-width:100%; }
+button{ font-family:inherit; }
+a{ color:inherit; }
+
+/* إبراز عناصر التركيز لمستخدمي لوحة المفاتيح (إتاحة/Accessibility) */
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible{
+  outline:3px solid var(--gold);
+  outline-offset:2px;
+}
+
+/* =====================================================================
+   3) الشريط العلوي ثلاثي الألوان (لمسة من العلم الجزائري)
+   ===================================================================== */
+.top-ribbon{
+  height:6px;
+  width:100%;
+  background:linear-gradient(90deg, var(--green) 0 33%, #ffffff 33% 66%, var(--red) 66% 100%);
+}
+
+/* =====================================================================
+   4) رأس الصفحة
+   ===================================================================== */
+.page-header{
+  text-align:center;
+  padding:42px 20px 28px;
+}
+.page-header h1{
+  font-family:var(--font-display);
+  font-weight:700;
+  font-size:clamp(1.5rem, 4vw, 2.3rem);
+  margin:0 0 10px;
+  color:var(--ink);
+}
+.page-header p{
+  margin:0;
+  color:var(--muted);
+  font-size:1rem;
+}
+
+/* =====================================================================
+   5) الحاوية الرئيسية وبطاقة التطبيق
+   ===================================================================== */
+.container{
+  max-width:880px;
+  margin:0 auto;
+  padding:0 18px 60px;
+}
+.app-card{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--radius-lg);
+  box-shadow:var(--shadow);
+  padding:clamp(18px, 4vw, 36px);
+}
+
+/* =====================================================================
+   6) تنسيق "الخطوات" (الترقيم هنا منطقي لأن العملية فعلاً متسلسلة)
+   ===================================================================== */
+.step{ margin-bottom:26px; }
+.step:last-child{ margin-bottom:0; }
+.step-head{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin-bottom:14px;
+}
+.step-num{
+  flex:none;
+  width:30px; height:30px;
+  border-radius:50%;
+  background:var(--green);
+  color:#fff;
+  display:flex; align-items:center; justify-content:center;
+  font-weight:700; font-size:.95rem;
+}
+.step-title{
+  font-weight:700;
+  font-size:1.08rem;
+  color:var(--ink);
+}
+.step-sub{
+  margin:0 0 14px 40px;
+  color:var(--muted);
+  font-size:.92rem;
+}
+
+/* =====================================================================
+   7) القائمة المنسدلة لاختيار الشعبة
+   ===================================================================== */
+.select-wrap{
+  position:relative;
+  margin:0 0 0 40px;
+}
+.select-wrap::after{
+  content:"▾";
+  position:absolute;
+  inset-inline-start:14px;
+  top:50%;
+  transform:translateY(-50%);
+  color:var(--green);
+  pointer-events:none;
+  font-size:.9rem;
+}
+#branchSelect{
+  width:100%;
+  padding:14px 40px 14px 16px;
+  border:1.5px solid var(--border);
+  border-radius:var(--radius-md);
+  background:var(--paper);
+  color:var(--ink);
+  font-family:var(--font-body);
+  font-weight:600;
+  font-size:1rem;
+  appearance:none;
+  cursor:pointer;
+  transition:border-color .15s;
+}
+#branchSelect:hover{ border-color:var(--gold); }
+
+/* =====================================================================
+   8) مفاتيح التبديل (Toggle Switches)
+   ===================================================================== */
+.toggles-row{
+  display:flex;
+  flex-wrap:wrap;
+  gap:14px;
+  margin:0 0 22px 40px;
+}
+.toggle-item{
+  flex:1 1 230px;
+  display:flex;
+  align-items:center;
+  gap:12px;
+  background:var(--paper);
+  border:1px solid var(--border);
+  border-radius:14px;
+  padding:12px 14px;
+}
+.toggle-item .toggle-icon{ font-size:1.15rem; flex:none; }
+.toggle-item .toggle-label{
+  font-size:.92rem;
+  font-weight:600;
+  color:var(--ink);
+  flex:1;
+}
+.switch{
+  position:relative;
+  flex:none;
+  width:48px; height:26px;
+}
+.switch input{
+  opacity:0; width:0; height:0;
+  position:absolute;
+}
+.switch .slider{
+  position:absolute; inset:0;
+  background:#D8D2BE;
+  border-radius:999px;
+  cursor:pointer;
+  transition:background-color .2s;
+}
+.switch .slider::before{
+  content:"";
+  position:absolute;
+  height:20px; width:20px;
+  right:3px; top:3px;
+  background:#fff;
+  border-radius:50%;
+  transition:transform .2s;
+  box-shadow:0 1px 3px rgba(0,0,0,.25);
+}
+.switch input:checked + .slider{ background:var(--green); }
+.switch input:checked + .slider::before{ transform:translateX(-22px); }
+
+/* =====================================================================
+   9) جدول إدخال العلامات والمعاملات
+   ===================================================================== */
+.table-wrap{
+  margin:0 0 18px 40px;
+  border:1px solid var(--border);
+  border-radius:14px;
+  overflow:hidden;
+  overflow-x:auto;
+}
+table.subjects-table{
+  width:100%;
+  border-collapse:collapse;
+  min-width:420px;
+}
+.subjects-table thead th{
+  background:var(--green);
+  color:#fff;
+  font-weight:700;
+  font-size:.88rem;
+  padding:12px 8px;
+  text-align:center;
+}
+.subjects-table tbody td{
+  padding:9px 8px;
+  border-bottom:1px solid var(--border);
+  text-align:center;
+  vertical-align:middle;
+}
+.subjects-table tbody tr:nth-child(even){ background:#FAF8F2; }
+.subjects-table tbody tr:last-child td{ border-bottom:none; }
+.subjects-table td.cell-name{
+  text-align:right;
+  font-weight:600;
+  font-size:.92rem;
+  color:var(--ink);
+  padding-right:14px;
+}
+.subjects-table tr.amazigh-row td.cell-name{ color:var(--green); }
+
+/* خانة المعامل: مظهر "نص ثابت" عند القراءة فقط، ومظهر "حقل قابل للتعديل" عند التفعيل */
+.coef-input{
+  width:58px;
+  text-align:center;
+  padding:6px 4px;
+  border-radius:8px;
+  border:1.5px solid transparent;
+  background:transparent;
+  font-weight:700;
+  font-family:var(--font-body);
+  color:var(--ink);
+}
+.coef-input:read-only{
+  cursor:default;
+}
+.coef-input:not(:read-only){
+  background:#fff;
+  border-color:var(--gold);
+  box-shadow:0 0 0 3px rgba(182,141,64,.15);
+  cursor:text;
+}
+.coef-input.error{ border-color:var(--red) !important; background:var(--error-bg) !important; }
+
+/* خانة العلامة */
+.grade-input{
+  width:78px;
+  text-align:center;
+  padding:8px 6px;
+  border:1.5px solid var(--border);
+  border-radius:8px;
+  font-weight:600;
+  font-family:var(--font-body);
+  color:var(--ink);
+}
+.grade-input:focus{ border-color:var(--green); }
+.grade-input.error{ border-color:var(--red); background:var(--error-bg); }
+
+/* اسم الطالب */
+.name-field{ margin:0 0 18px 40px; }
+.name-field label{ display:block; font-size:.88rem; font-weight:600; color:var(--muted); margin-bottom:6px; }
+.name-field input{
+  width:100%;
+  padding:12px 14px;
+  border:1.5px solid var(--border);
+  border-radius:var(--radius-md);
+  font-family:var(--font-body);
+  font-size:.95rem;
+  color:var(--ink);
+}
+.name-field input:focus{ border-color:var(--gold); }
+
+/* =====================================================================
+   10) شريط المعدل التقديري المباشر
+   ===================================================================== */
+.live-average{
+  margin:0 0 22px 40px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  background:var(--paper);
+  border:1.5px dashed var(--gold);
+  border-radius:14px;
+  padding:13px 18px;
+}
+.live-average .la-label{ font-size:.88rem; color:var(--muted); font-weight:600; }
+.live-average .la-value{ font-size:1.25rem; font-weight:800; color:var(--green); }
+
+/* رسالة تنبيه عند وجود أخطاء في الحقول */
+.form-message{
+  margin:0 0 16px 40px;
+  padding:12px 16px;
+  border-radius:10px;
+  font-size:.88rem;
+  font-weight:600;
+  display:none;
+}
+.form-message.show{ display:block; }
+.form-message.error{ background:var(--error-bg); color:var(--red); border:1px solid var(--red); }
+
+/* =====================================================================
+   11) الأزرار
+   ===================================================================== */
+.btn-primary{
+  width:100%;
+  padding:16px;
+  background:var(--green);
+  color:#fff;
+  font-weight:800;
+  font-size:1.05rem;
+  font-family:var(--font-body);
+  border:none;
+  border-radius:14px;
+  cursor:pointer;
+  transition:background-color .15s, transform .1s;
+  margin:0 0 0 40px;
+  width:calc(100% - 40px);
+}
+.btn-primary:hover{ background:var(--green-dark); }
+.btn-primary:active{ transform:scale(.99); }
+
+.btn-link{
+  display:block;
+  margin:12px auto 0 0;
+  background:none;
+  border:none;
+  color:var(--muted);
+  font-size:.85rem;
+  font-weight:600;
+  text-decoration:underline;
+  cursor:pointer;
+  padding:6px 0;
+  margin-inline-start:40px;
+}
+.btn-link:hover{ color:var(--ink); }
+
+.btn-secondary{
+  padding:11px 18px;
+  background:var(--surface);
+  border:1.5px solid var(--green);
+  color:var(--green);
+  font-weight:700;
+  font-size:.92rem;
+  border-radius:12px;
+  cursor:pointer;
+  transition:.15s;
+}
+.btn-secondary:hover{ background:var(--green); color:#fff; }
+
+.btn-ghost{
+  padding:11px 18px;
+  background:none;
+  border:1.5px solid var(--border);
+  color:var(--muted);
+  font-weight:700;
+  font-size:.92rem;
+  border-radius:12px;
+  cursor:pointer;
+}
+.btn-ghost:hover{ background:var(--paper); }
+
+/* تنبيه عام أسفل الصفحة */
+.disclaimer{
+  text-align:center;
+  color:var(--muted);
+  font-size:.82rem;
+  margin:22px auto 0;
+  max-width:640px;
+}
+
+/* =====================================================================
+   12) النافذة المنبثقة (Modal) لمعاينة كشف النقاط
+   ===================================================================== */
+.modal-overlay{
+  display:none;
+  position:fixed; inset:0;
+  background:rgba(15,35,30,.55);
+  z-index:1000;
+  align-items:center;
+  justify-content:center;
+  padding:18px;
+}
+.modal-overlay.show{ display:flex; }
+.modal-card{
+  background:var(--paper);
+  border-radius:18px;
+  width:100%;
+  max-width:660px;
+  max-height:92vh;
+  overflow-y:auto;
+  box-shadow:0 24px 60px rgba(0,0,0,.35);
+  padding:18px;
+}
+
+/* ---------- تصميم "كشف النقاط" بطابع وثيقة رسمية ---------- */
+.pdf-report{
+  background:#fff;
+  border:5px double var(--gold);
+  border-radius:10px;
+  padding:26px 22px;
+}
+.report-emblem{ text-align:center; margin-bottom:6px; }
+.rep-kicker{ margin:0; font-size:.8rem; color:var(--muted); font-weight:700; }
+.report-title{
+  font-family:var(--font-display);
+  text-align:center;
+  font-size:1.4rem;
+  color:var(--ink);
+  margin:8px 0 2px;
+}
+.report-unofficial{
+  text-align:center;
+  font-size:.78rem;
+  color:var(--red);
+  margin:0 0 16px;
+  font-weight:700;
+}
+.report-meta{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px 22px;
+  border-top:1px solid var(--border);
+  border-bottom:1px solid var(--border);
+  padding:12px 0;
+  margin-bottom:16px;
+  font-size:.9rem;
+}
+.report-meta .meta-label{ font-weight:700; color:var(--green); }
+table.report-table{
+  width:100%;
+  border-collapse:collapse;
+  margin-bottom:18px;
+  font-size:.88rem;
+}
+.report-table th{
+  background:var(--green);
+  color:#fff;
+  padding:8px 6px;
+  font-weight:700;
+}
+.report-table td{
+  padding:7px 6px;
+  text-align:center;
+  border-bottom:1px solid var(--border);
+}
+.report-table td:first-child{ text-align:right; font-weight:600; }
+.report-table tfoot td{
+  font-weight:800;
+  background:var(--paper);
+  border-top:2px solid var(--gold);
+}
+.report-result{ text-align:center; margin:14px 0 6px; }
+
+/* الختم الدائري (العنصر المميز في التصميم) */
+.seal{
+  width:118px; height:118px;
+  border-radius:50%;
+  border:4px solid var(--green);
+  background:radial-gradient(circle, #fff 58%, var(--paper) 100%);
+  margin:0 auto 12px;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+}
+.seal.fail{ border-color:var(--red); }
+.seal .seal-avg{ font-family:var(--font-display); font-size:1.7rem; font-weight:700; color:var(--ink); line-height:1; }
+.seal .seal-out-of{ font-size:.72rem; color:var(--muted); }
+.seal .seal-mention{ font-size:.72rem; font-weight:800; color:var(--green); margin-top:4px; }
+.seal.fail .seal-mention{ color:var(--red); }
+
+.report-status{ font-weight:800; font-size:1rem; margin:0; }
+.report-status.success{ color:var(--green); }
+.report-status.fail{ color:var(--red); }
+
+.report-footer{
+  text-align:center;
+  font-size:.74rem;
+  color:var(--muted);
+  margin-top:18px;
+  border-top:1px dashed var(--border);
+  padding-top:10px;
+}
+
+.modal-actions{
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px;
+  justify-content:center;
+  margin-top:16px;
+}
+
+/* =====================================================================
+   13) تجاوب الهاتف (Mobile Responsive)
+   ===================================================================== */
+@media (max-width:640px){
+  .step-sub, .select-wrap, .toggles-row, .table-wrap, .name-field, .live-average, .form-message{
+    margin-inline-start:0;
+  }
+  .btn-primary{ margin-inline-start:0; width:100%; }
+  .btn-link{ margin-inline-start:0; }
+  .page-header{ padding:30px 16px 22px; }
+  .app-card{ padding:18px; }
+  .coef-input{ width:50px; }
+  .grade-input{ width:64px; }
+  .subjects-table thead th{ font-size:.78rem; padding:9px 5px; }
+  .subjects-table td.cell-name{ font-size:.84rem; }
+}
+
+/* =====================================================================
+   14) إعدادات الطباعة: عند الضغط على "طباعة" يظهر كشف النقاط فقط
+   ===================================================================== */
+@media print{
+  body *{ visibility:hidden; }
+  #pdfReport, #pdfReport *{ visibility:visible; }
+  .modal-overlay{ position:absolute; background:none; padding:0; }
+  .modal-card{ box-shadow:none; max-height:none; overflow:visible; padding:0; }
+  #pdfReport{ position:absolute; top:0; right:0; left:0; }
+  .modal-actions{ display:none !important; }
+}
+</style>
+</head>
+<body>
+
+<div class="top-ribbon"></div>
+
+<header class="page-header">
+  <h1>موقع استظهار وحساب معدل بكالوريا الجزائر</h1>
+  <p>اختر شعبتك، أدخل علاماتك، واحصل على كشف نقاط تقديري قابل للطباعة والتحميل</p>
+</header>
+
+<main class="container">
+  <div class="app-card">
+
+    <!-- ============================= خطوة 1: اختيار الشعبة ============================= -->
+    <div class="step">
+      <div class="step-head">
+        <span class="step-num">1</span>
+        <span class="step-title">اختر شعبتك الدراسية</span>
+      </div>
+      <p class="step-sub">بمجرد الاختيار، سيظهر جدول المواد الخاص بشعبتك مع المعاملات الرسمية المرجعية.</p>
+      <div class="select-wrap">
+        <select id="branchSelect" aria-label="اختيار الشعبة">
+          <option value="">-- اختر الشعبة --</option>
+          <option value="science">علوم تجريبية</option>
+          <option value="math">رياضيات</option>
+          <option value="mathtech">تقني رياضي</option>
+          <option value="gestion">تسيير واقتصاد</option>
+          <option value="langues">لغات أجنبية</option>
+          <option value="lettres">آداب وفلسفة</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- ============================= خطوة 2: المواد والعلامات (مخفية حتى يتم الاختيار) ============================= -->
+    <div class="step" id="stepTwo" hidden>
+      <div class="step-head">
+        <span class="step-num">2</span>
+        <span class="step-title">أدخل علاماتك</span>
+      </div>
+
+      <!-- اسم الطالب (اختياري، يظهر في كشف النقاط) -->
+      <div class="name-field">
+        <label for="studentNameInput">الاسم واللقب (اختياري، يظهر في الكشف)</label>
+        <input type="text" id="studentNameInput" placeholder="مثال: أحمد بن علي">
+      </div>
+
+      <!-- مفاتيح التبديل: تعديل المعاملات + مادة الأمازيغية -->
+      <div class="toggles-row">
+        <div class="toggle-item">
+          <span class="toggle-icon">⚙️</span>
+          <span class="toggle-label">تعديل المعاملات يدويًا</span>
+          <label class="switch">
+            <input type="checkbox" id="editToggle">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="toggle-item">
+          <span class="toggle-icon">🟢</span>
+          <span class="toggle-label">هل درست مادة اللغة الأمازيغية؟</span>
+          <label class="switch">
+            <input type="checkbox" id="amazighToggle">
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
+
+      <!-- جدول المواد -->
+      <div class="table-wrap">
+        <table class="subjects-table">
+          <thead>
+            <tr>
+              <th>المادة</th>
+              <th>المعامل</th>
+              <th>العلامة /20</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody">
+            <!-- يتم بناء الصفوف ديناميكيًا عبر JavaScript -->
+          </tbody>
+        </table>
+      </div>
+
+      <!-- شريط المعدل التقديري الذي يتحدث مباشرة أثناء الكتابة -->
+      <div class="live-average" aria-live="polite">
+        <span class="la-label">المعدل التقديري الحالي (يُحسب فور الكتابة):</span>
+        <span class="la-value" id="liveAverageValue">—</span>
+      </div>
+
+      <!-- رسالة الأخطاء -->
+      <div class="form-message error" id="formMessage" role="alert"></div>
+
+      <!-- زر الحساب وتوليد الكشف -->
+      <button class="btn-primary" id="calcBtn">استظهر كشف النقاط وحساب المعدل</button>
+      <button type="button" class="btn-link" id="resetBtn">↺ إعادة تعيين الحقول</button>
+    </div>
+
+  </div>
+
+  <p class="disclaimer">
+    تنبيه: هذه الأداة لأغراض الحساب التقديري والمراجعة الذاتية فقط، وكشف النقاط الناتج عنها غير رسمي.
+    المعاملات المعروضة مرجعية ويمكن أن تختلف حسب آخر تعليمات وزارة التربية الوطنية، ويمكنك تعديلها يدويًا باستخدام خيار "تعديل المعاملات".
+  </p>
+</main>
+
+<!-- ============================= النافذة المنبثقة: معاينة كشف النقاط ============================= -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal-card">
+
+    <div class="pdf-report" id="pdfReport">
+      <div class="report-emblem">
+        <p class="rep-kicker">الجمهورية الجزائرية الديمقراطية الشعبية</p>
+        <p class="rep-kicker">وزارة التربية الوطنية</p>
+      </div>
+      <h2 class="report-title">كشف نقاط تجريبي لشهادة البكالوريا</h2>
+      <p class="report-unofficial">(كشف غير رسمي لأغراض الحساب والمراجعة الذاتية)</p>
+
+      <div class="report-meta">
+        <div><span class="meta-label">الاسم واللقب:</span> <span id="reportName">—</span></div>
+        <div><span class="meta-label">الشعبة:</span> <span id="reportBranch">—</span></div>
+        <div><span class="meta-label">تاريخ الحساب:</span> <span id="reportDate">—</span></div>
+      </div>
+
+      <table class="report-table">
+        <thead>
+          <tr><th>المادة</th><th>المعامل</th><th>العلامة /20</th><th>الحاصل</th></tr>
+        </thead>
+        <tbody id="reportTbody"></tbody>
+        <tfoot>
+          <tr>
+            <td>المجموع</td>
+            <td id="reportTotalCoef">0</td>
+            <td>—</td>
+            <td id="reportTotalProduct">0</td>
+          </tr>
+        </tfoot>
+      </table>
+
+      <div class="report-result">
+        <div class="seal" id="reportSeal">
+          <span class="seal-avg" id="reportAverage">0.00</span>
+          <span class="seal-out-of">من 20</span>
+          <span class="seal-mention" id="reportMention">—</span>
+        </div>
+        <p class="report-status" id="reportStatus">—</p>
+      </div>
+
+      <p class="report-footer">
+        هذا الكشف تقديري وغير معتمد رسميًا من وزارة التربية الوطنية، تم توليده بتاريخ
+        <span id="reportFooterDate"></span> باستخدام معاملات مرجعية قابلة للتعديل من قِبل المستخدم.
+      </p>
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn-secondary" id="downloadPdfBtn">⬇️ تحميل كملف PDF</button>
+      <button class="btn-secondary" id="printBtn">🖨️ طباعة</button>
+      <button class="btn-ghost" id="closeModalBtn">إغلاق</button>
+    </div>
+
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+   1) قاعدة بيانات الشعب والمواد ومعاملاتها الرسمية المرجعية
+   - كل شعبة عبارة عن { label: اسم الشعبة, subjects: [ {name, coef}, ... ] }
+   - هذه المعاملات مرجعية ومُجمّعة من مصادر تعليمية، ويمكن تعديلها بسهولة
+     من هنا (للمطوّر) أو من واجهة الموقع (للمستخدم عبر خيار "تعديل المعاملات")
+   ===================================================================== */
+const BRANCHES = {
+  science: {
+    label: "علوم تجريبية",
+    subjects: [
+      { name: "الرياضيات", coef: 5 },
+      { name: "العلوم الفيزيائية", coef: 5 },
+      { name: "علوم الطبيعة والحياة", coef: 6 },
+      { name: "اللغة العربية وآدابها", coef: 3 },
+      { name: "اللغة الفرنسية", coef: 2 },
+      { name: "اللغة الإنجليزية", coef: 2 },
+      { name: "الفلسفة", coef: 2 },
+      { name: "التاريخ والجغرافيا", coef: 2 },
+      { name: "العلوم الإسلامية", coef: 2 },
+    ]
+  },
+  math: {
+    label: "رياضيات",
+    subjects: [
+      { name: "الرياضيات", coef: 7 },
+      { name: "العلوم الفيزيائية", coef: 6 },
+      { name: "علوم الطبيعة والحياة", coef: 2 },
+      { name: "اللغة العربية وآدابها", coef: 3 },
+      { name: "اللغة الفرنسية", coef: 2 },
+      { name: "اللغة الإنجليزية", coef: 2 },
+      { name: "الفلسفة", coef: 2 },
+      { name: "التاريخ والجغرافيا", coef: 2 },
+      { name: "العلوم الإسلامية", coef: 2 },
+    ]
+  },
+  mathtech: {
+    label: "تقني رياضي",
+    subjects: [
+      { name: "الرياضيات", coef: 6 },
+      { name: "العلوم الفيزيائية", coef: 6 },
+      { name: "التكنولوجيا (الهندسة)", coef: 6 },
+      { name: "اللغة العربية وآدابها", coef: 3 },
+      { name: "اللغة الفرنسية", coef: 2 },
+      { name: "اللغة الإنجليزية", coef: 2 },
+      { name: "الفلسفة", coef: 2 },
+      { name: "التاريخ والجغرافيا", coef: 2 },
+      { name: "العلوم الإسلامية", coef: 2 },
+    ]
+  },
+  gestion: {
+    label: "تسيير واقتصاد",
+    subjects: [
+      { name: "التسيير المحاسبي والمالي", coef: 6 },
+      { name: "الاقتصاد والمناجمنت", coef: 5 },
+      { name: "الرياضيات", coef: 5 },
+      { name: "القانون", coef: 2 },
+      { name: "التاريخ والجغرافيا", coef: 4 },
+      { name: "اللغة العربية وآدابها", coef: 3 },
+      { name: "اللغة الفرنسية", coef: 2 },
+      { name: "اللغة الإنجليزية", coef: 2 },
+      { name: "الفلسفة", coef: 2 },
+      { name: "العلوم الإسلامية", coef: 2 },
+    ]
+  },
+  langues: {
+    label: "لغات أجنبية",
+    subjects: [
+      { name: "اللغة العربية وآدابها", coef: 5 },
+      { name: "اللغة الفرنسية", coef: 5 },
+      { name: "اللغة الإنجليزية", coef: 5 },
+      { name: "اللغة الأجنبية الثالثة (إسبانية/ألمانية/إيطالية)", coef: 4 },
+      { name: "الرياضيات", coef: 2 },
+      { name: "التاريخ والجغرافيا", coef: 2 },
+      { name: "الفلسفة", coef: 2 },
+      { name: "العلوم الإسلامية", coef: 2 },
+    ]
+  },
+  lettres: {
+    label: "آداب وفلسفة",
+    subjects: [
+      { name: "الأدب العربي", coef: 6 },
+      { name: "الفلسفة", coef: 6 },
+      { name: "التاريخ والجغرافيا", coef: 4 },
+      { name: "اللغة الفرنسية", coef: 3 },
+      { name: "اللغة الإنجليزية", coef: 3 },
+      { name: "العلوم الإسلامية", coef: 2 },
+      { name: "الرياضيات", coef: 2 },
+    ]
+  }
+};
+
+// مادة اللغة الأمازيغية (اختيارية، معاملها الافتراضي 2)
+const AMAZIGH_SUBJECT = { name: "اللغة الأمازيغية", coef: 2 };
+
+/* =====================================================================
+   2) حالة التطبيق (State) ومراجع عناصر DOM
+   ===================================================================== */
+const state = {
+  branchKey: null,   // مفتاح الشعبة المختارة حاليًا
+  editMode: false,    // هل خيار "تعديل المعاملات" مفعّل؟
+  amazighRow: null    // مرجع لصف الأمازيغية في الجدول إن كان مضافًا
+};
+
+const branchSelect    = document.getElementById('branchSelect');
+const stepTwo         = document.getElementById('stepTwo');
+const tableBody       = document.getElementById('tableBody');
+const editToggle       = document.getElementById('editToggle');
+const amazighToggle    = document.getElementById('amazighToggle');
+const liveAverageValue = document.getElementById('liveAverageValue');
+const formMessage      = document.getElementById('formMessage');
+const calcBtn          = document.getElementById('calcBtn');
+const resetBtn         = document.getElementById('resetBtn');
+const studentNameInput = document.getElementById('studentNameInput');
+
+const modalOverlay   = document.getElementById('modalOverlay');
+const downloadPdfBtn = document.getElementById('downloadPdfBtn');
+const printBtn       = document.getElementById('printBtn');
+const closeModalBtn  = document.getElementById('closeModalBtn');
+
+/* =====================================================================
+   3) دوال بناء صفوف الجدول
+   ===================================================================== */
+
+// بناء صف واحد في الجدول لمادة معيّنة
+function buildRow(subject, isAmazigh){
+  const tr = document.createElement('tr');
+  if (isAmazigh) tr.classList.add('amazigh-row');
+
+  // خلية اسم المادة
+  const tdName = document.createElement('td');
+  tdName.className = 'cell-name';
+  tdName.textContent = subject.name;
+
+  // خلية المعامل (نص ثابت أو حقل قابل للتعديل حسب editMode)
+  const tdCoef = document.createElement('td');
+  const coefInput = document.createElement('input');
+  coefInput.type = 'number';
+  coefInput.className = 'coef-input';
+  coefInput.min = '0';
+  coefInput.step = '0.5';
+  coefInput.value = subject.coef;
+  coefInput.readOnly = !state.editMode; // التحكم في إمكانية التعديل عبر خاصية readOnly
+  coefInput.setAttribute('aria-label', 'معامل مادة ' + subject.name);
+  coefInput.addEventListener('input', function(){
+    validateCoefVisual(coefInput);
+    updateLiveAverage();
+  });
+  tdCoef.appendChild(coefInput);
+
+  // خلية العلامة
+  const tdGrade = document.createElement('td');
+  const gradeInput = document.createElement('input');
+  gradeInput.type = 'number';
+  gradeInput.className = 'grade-input';
+  gradeInput.min = '0';
+  gradeInput.max = '20';
+  gradeInput.step = '0.25';
+  gradeInput.placeholder = '0 - 20';
+  gradeInput.setAttribute('aria-label', 'علامة مادة ' + subject.name);
+  gradeInput.addEventListener('input', function(){
+    validateGradeVisual(gradeInput);
+    updateLiveAverage();
+  });
+  tdGrade.appendChild(gradeInput);
+
+  tr.append(tdName, tdCoef, tdGrade);
+  return tr;
+}
+
+// إعادة بناء الجدول بالكامل عند اختيار/تغيير الشعبة
+function renderBranchTable(branchKey){
+  tableBody.innerHTML = '';
+  state.amazighRow = null;
+  amazighToggle.checked = false;
+
+  BRANCHES[branchKey].subjects.forEach(function(subject){
+    tableBody.appendChild(buildRow(subject, false));
+  });
+
+  updateLiveAverage();
+}
+
+/* =====================================================================
+   4) التحقق المرئي من صحة القيم (تلوين الحقول الخاطئة)
+   ===================================================================== */
+function validateGradeVisual(input){
+  const v = parseFloat(input.value);
+  const invalid = input.value !== '' && (isNaN(v) || v < 0 || v > 20);
+  input.classList.toggle('error', invalid);
+}
+function validateCoefVisual(input){
+  const v = parseFloat(input.value);
+  const invalid = input.value !== '' && (isNaN(v) || v <= 0);
+  input.classList.toggle('error', invalid);
+}
+
+/* =====================================================================
+   5) حساب المعدل التقديري المباشر (يتجاهل المواد غير المكتملة فقط لهذا العرض المباشر)
+   ===================================================================== */
+function updateLiveAverage(){
+  const rows = tableBody.querySelectorAll('tr');
+  let sumProduct = 0, sumCoef = 0, filledCount = 0;
+
+  rows.forEach(function(row){
+    const coef  = parseFloat(row.querySelector('.coef-input').value);
+    const grade = parseFloat(row.querySelector('.grade-input').value);
+    if (!isNaN(coef) && coef > 0 && !isNaN(grade) && grade >= 0 && grade <= 20){
+      sumProduct += coef * grade;
+      sumCoef    += coef;
+      filledCount++;
+    }
+  });
+
+  liveAverageValue.textContent = filledCount === 0 ? '—' : (sumProduct / sumCoef).toFixed(2) + ' / 20';
+}
+
+/* =====================================================================
+   6) أحداث مفاتيح التبديل (Toggles)
+   ===================================================================== */
+
+// تفعيل/تعطيل تعديل المعاملات: مجرد تبديل خاصية readOnly على كل حقول المعامل الحالية
+editToggle.addEventListener('change', function(){
+  state.editMode = editToggle.checked;
+  document.querySelectorAll('.coef-input').forEach(function(input){
+    input.readOnly = !state.editMode;
+  });
+});
+
+// إضافة/إزالة صف مادة الأمازيغية دون التأثير على باقي الصفوف المُعبّأة مسبقًا
+amazighToggle.addEventListener('change', function(){
+  if (amazighToggle.checked){
+    state.amazighRow = buildRow(AMAZIGH_SUBJECT, true);
+    // تطبيق وضع التعديل الحالي على صف الأمازيغية الجديد أيضًا
+    state.amazighRow.querySelector('.coef-input').readOnly = !state.editMode;
+    tableBody.appendChild(state.amazighRow);
+  } else if (state.amazighRow){
+    state.amazighRow.remove();
+    state.amazighRow = null;
+  }
+  updateLiveAverage();
+});
+
+/* =====================================================================
+   7) اختيار/تغيير الشعبة
+   ===================================================================== */
+branchSelect.addEventListener('change', function(){
+  closeModal();
+  const key = branchSelect.value;
+
+  if (!key){
+    stepTwo.hidden = true;
+    state.branchKey = null;
+    return;
+  }
+
+  state.branchKey = key;
+  stepTwo.hidden = false;
+  hideFormMessage();
+  renderBranchTable(key);
+});
+
+/* =====================================================================
+   8) إعادة تعيين الحقول
+   ===================================================================== */
+resetBtn.addEventListener('click', function(){
+  if (!state.branchKey) return;
+  renderBranchTable(state.branchKey);
+  hideFormMessage();
+});
+
+/* =====================================================================
+   9) رسائل النموذج (الأخطاء)
+   ===================================================================== */
+function showFormMessage(text){
+  formMessage.textContent = text;
+  formMessage.classList.add('show');
+}
+function hideFormMessage(){
+  formMessage.classList.remove('show');
+  formMessage.textContent = '';
+}
+
+/* =====================================================================
+   10) دوال تحديد التقدير (Mention) ونتيجة النجاح/الرسوب
+   ===================================================================== */
+function getMention(avg){
+  if (avg >= 16) return 'ممتاز';
+  if (avg >= 14) return 'جيد جدًا';
+  if (avg >= 12) return 'جيد';
+  if (avg >= 10) return 'مقبول';
+  return 'دون المعدل المطلوب';
+}
+function isPass(avg){ return avg >= 10; }
+
+/* =====================================================================
+   11) عملية الحساب الرئيسية (عند الضغط على زر "استظهر كشف النقاط وحساب المعدل")
+   ===================================================================== */
+calcBtn.addEventListener('click', function(){
+  if (!state.branchKey) return;
+
+  const rows = Array.from(tableBody.querySelectorAll('tr'));
+  const data = [];
+  let hasError = false;
+
+  rows.forEach(function(row){
+    const name = row.querySelector('.cell-name').textContent;
+    const coefInput  = row.querySelector('.coef-input');
+    const gradeInput = row.querySelector('.grade-input');
+    const coef  = parseFloat(coefInput.value);
+    const grade = parseFloat(gradeInput.value);
+
+    let rowHasError = false;
+
+    if (isNaN(coef) || coef <= 0){
+      coefInput.classList.add('error');
+      rowHasError = true;
+    } else {
+      coefInput.classList.remove('error');
+    }
+
+    if (gradeInput.value === '' || isNaN(grade) || grade < 0 || grade > 20){
+      gradeInput.classList.add('error');
+      rowHasError = true;
+    } else {
+      gradeInput.classList.remove('error');
+    }
+
+    if (rowHasError){
+      hasError = true;
+    } else {
+      data.push({ name: name, coef: coef, grade: grade });
+    }
+  });
+
+  if (hasError){
+    showFormMessage('يرجى التحقق من الحقول المظللة باللون الأحمر: يجب إدخال علامة بين 0 و20، ومعامل أكبر من صفر، لكل مادة قبل الحساب.');
+    return;
+  }
+
+  hideFormMessage();
+
+  const sumCoef    = data.reduce(function(a, b){ return a + b.coef; }, 0);
+  const sumProduct = data.reduce(function(a, b){ return a + (b.coef * b.grade); }, 0);
+  const average     = sumProduct / sumCoef;
+
+  buildReport(data, sumCoef, sumProduct, average);
+  openModal();
+});
+
+/* =====================================================================
+   12) بناء محتوى كشف النقاط (داخل النافذة المنبثقة)
+   ===================================================================== */
+function buildReport(data, sumCoef, sumProduct, average){
+  // المعلومات العامة
+  const studentName = studentNameInput.value.trim();
+  document.getElementById('reportName').textContent = studentName !== '' ? studentName : '—';
+  document.getElementById('reportBranch').textContent = BRANCHES[state.branchKey].label;
+
+  const now = new Date();
+  const dateStr = now.toLocaleDateString('ar-DZ', { year: 'numeric', month: 'long', day: 'numeric' });
+  const timeStr = now.toLocaleTimeString('ar-DZ', { hour: '2-digit', minute: '2-digit' });
+  document.getElementById('reportDate').textContent = dateStr;
+  document.getElementById('reportFooterDate').textContent = dateStr + ' - ' + timeStr;
+
+  // جدول المواد
+  const reportTbody = document.getElementById('reportTbody');
+  reportTbody.innerHTML = '';
+  data.forEach(function(item){
+    const tr = document.createElement('tr');
+    const product = item.coef * item.grade;
+
+    const tdName = document.createElement('td');
+    tdName.textContent = item.name;
+    const tdCoef = document.createElement('td');
+    tdCoef.textContent = item.coef;
+    const tdGrade = document.createElement('td');
+    tdGrade.textContent = item.grade.toFixed(2).replace(/\.00$/, '');
+    const tdProduct = document.createElement('td');
+    tdProduct.textContent = product.toFixed(2);
+
+    tr.append(tdName, tdCoef, tdGrade, tdProduct);
+    reportTbody.appendChild(tr);
+  });
+
+  // المجاميع
+  document.getElementById('reportTotalCoef').textContent = sumCoef;
+  document.getElementById('reportTotalProduct').textContent = sumProduct.toFixed(2);
+
+  // المعدل والتقدير والختم
+  const mention = getMention(average);
+  const passed  = isPass(average);
+
+  document.getElementById('reportAverage').textContent = average.toFixed(2);
+  document.getElementById('reportMention').textContent = mention;
+
+  const seal = document.getElementById('reportSeal');
+  seal.classList.toggle('fail', !passed);
+
+  const statusEl = document.getElementById('reportStatus');
+  statusEl.textContent = passed
+    ? '✓ ناجح في شهادة البكالوريا (المعدل أكبر من أو يساوي 10/20)'
+    : '✗ المعدل أقل من 10/20 — غير كافٍ للنجاح';
+  statusEl.classList.toggle('success', passed);
+  statusEl.classList.toggle('fail', !passed);
+}
+
+/* =====================================================================
+   13) فتح/إغلاق النافذة المنبثقة
+   ===================================================================== */
+function openModal(){
+  modalOverlay.classList.add('show');
+}
+function closeModal(){
+  modalOverlay.classList.remove('show');
+}
+closeModalBtn.addEventListener('click', closeModal);
+modalOverlay.addEventListener('click', function(e){
+  if (e.target === modalOverlay) closeModal();
+});
+
+/* =====================================================================
+   14) توليد ملف PDF عبر مكتبة html2pdf.js
+   ===================================================================== */
+downloadPdfBtn.addEventListener('click', function(){
+  const branchLabel = BRANCHES[state.branchKey] ? BRANCHES[state.branchKey].label : 'البكالوريا';
+  const opt = {
+    margin: 8,
+    filename: 'كشف_نقاط_بكالوريا_' + branchLabel + '.pdf',
+    image: { type: 'jpeg', quality: 0.98 },
+    html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+  };
+  html2pdf().set(opt).from(document.getElementById('pdfReport')).save();
+});
+
+/* طباعة كشف النقاط فقط (تُستخدم تنسيقات @media print المعرّفة في CSS) */
+printBtn.addEventListener('click', function(){
+  window.print();
+});
+</script>
+
+</body>
+</html>
